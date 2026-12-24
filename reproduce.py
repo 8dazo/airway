@@ -15,7 +15,7 @@ SEEDS = {
     "6E": 96005,
     "7": 97001,
 }
-DRAWS = 10000
+DRAWS = 100000
 
 
 def read(name):
@@ -24,7 +24,14 @@ def read(name):
 
 
 def draws(study, group, records):
-    """Keep matched subjects and resample within assigned noise type."""
+    """Resample matched subjects within voice / pooled-synthetic strata.
+
+    Even subject indices received a competing voice and odd indices one of
+    five synthetic disturbances; the synthetic subtypes are pooled into one
+    stratum (scores.csv has no subtype column). Original-condition rows are
+    stratified by the same assigned parity. Studies 5C and 6E contain a
+    single condition and are resampled unstratified.
+    """
     rng = np.random.default_rng(SEEDS[study])
     n = len(records)
     if study in ("5C", "6E"):
@@ -89,6 +96,86 @@ def estimate(rows, spec):
     return point, low, high
 
 
+def collect(rows, study, group, method):
+    return [
+        r
+        for r in rows
+        if r["study"] == study
+        and r["method"] == method
+        and (
+            r["group"] == group
+            or (group == "challenge" and r["group"] in ("voice", "synthetic"))
+        )
+    ]
+
+
+def _paired_wer(rows, study, group, control, candidate, ix):
+    """Pooled WER reduction (pp) and its bootstrap distribution for given draws."""
+    a, b = collect(rows, study, group, control), collect(rows, study, group, candidate)
+    if [(r["subject"], r["words"]) for r in a] != [
+        (r["subject"], r["words"]) for r in b
+    ]:
+        raise ValueError(f"Unpaired records for {study} {group} {control} {candidate}")
+    w = np.array([int(r["words"]) for r in a])
+    delta = np.array([float(x["w2v"]) - float(y["w2v"]) for x, y in zip(a, b)])
+    point = 100 * delta.sum() / w.sum()
+    distribution = 100 * delta[ix].sum(axis=1) / w[ix].sum(axis=1)
+    return point, distribution, a
+
+
+def _interval(point, distribution):
+    low, high = np.percentile(distribution, [2.5, 97.5])
+    return point, low, high
+
+
+def derived_checks(rows):
+    """Three intervals printed in the paper that are not single contrasts.
+
+    Each uses the study seed and the same stratified draws as the paired
+    contrasts. The interactions reuse one set of subject draws for the
+    challenged and original conditions, so the difference is paired.
+    """
+    checks = {}
+    records = collect(rows, "6A", "challenge", "phase5b")
+    w = np.array([int(r["words"]) for r in records])
+    edits = np.array([float(r["w2v"]) for r in records])
+    ix = draws("6A", "challenge", records)
+    checks["VCTK I 5B WER (single arm)"] = _interval(
+        100 * edits.sum() / w.sum(),
+        100 * edits[ix].sum(axis=1) / w[ix].sum(axis=1),
+    )
+    for label, study, control, candidate in [
+        ("VoxPopuli challenge-minus-original R4 gain", "6D", "B", "R4"),
+        ("VCTK I challenge-minus-original T16 gain", "6B", "B", "T16"),
+    ]:
+        challenge_records = collect(rows, study, "challenge", control)
+        ix = draws(study, "challenge", challenge_records)
+        point_c, dist_c, _ = _paired_wer(rows, study, "challenge", control, candidate, ix)
+        point_o, dist_o, _ = _paired_wer(rows, study, "original", control, candidate, ix)
+        checks[label] = _interval(point_c - point_o, dist_c - dist_o)
+    return checks
+
+
+# Expected values for derived_checks(), at DRAWS=100000 with the study seeds.
+DERIVED_EXPECTED = {
+    "VCTK I 5B WER (single arm)": (
+        53.87931034482759,
+        45.18828451882845,
+        62.869198312236286,
+    ),
+    "VoxPopuli challenge-minus-original R4 gain": (
+        0.24937655860349128,
+        -5.445544554455447,
+        6.117021276595745,
+    ),
+    "VCTK I challenge-minus-original T16 gain": (
+        9.482758620689655,
+        2.2123893805309733,
+        17.105263157894736,
+    ),
+}
+
+
 def forest(series, ticks):
     H = 20 * len(series) + 34
 
@@ -138,7 +225,7 @@ def main():
     args = parser.parse_args()
     scores = read("scores.csv")
     specs = read("contrasts.csv")
-    if len(scores) != 2630 or len(specs) != 35:
+    if len(scores) != 2630 or len(specs) != 37:
         raise ValueError("Unexpected number of records")
     if len(
         {(r["study"], r["subject"], r["group"], r["method"]) for r in scores}
@@ -174,6 +261,15 @@ def main():
         ]
         for k, rec, col in models
     ]
+    derived = derived_checks(scores)
+    for label, values in derived.items():
+        np.testing.assert_allclose(
+            values,
+            DERIVED_EXPECTED[label],
+            atol=1e-9,
+            rtol=1e-10,
+            err_msg=label,
+        )
     figures = [forest(four, range(-10, 16, 5)), forest(bypass, range(-30, 41, 10))]
     paper = (ROOT / "paper/Airway.tex").read_text(encoding="utf-8")
     if any(fig not in paper for fig in figures):
@@ -187,10 +283,13 @@ def main():
             writer.writeheader()
             writer.writerows(specs)
     print(
-        "Verified 2,630 score rows, 35 paired estimates with intervals, and both forest plots."
+        "Verified 2,630 score rows, 37 paired estimates with intervals, "
+        "3 derived checks, and both forest plots."
     )
     for name, (point, lo, hi), _ in four:
         print(f"{name:<24} {point:+.2f} pp  [{lo:+.2f}, {hi:+.2f}]")
+    for label, (point, lo, hi) in derived.items():
+        print(f"{label}: {point:.2f}  [{lo:.2f}, {hi:.2f}]")
 
 
 if __name__ == "__main__":

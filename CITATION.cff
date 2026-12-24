@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this software or the accompanying manuscript, please cite it as below."
+title: "Airway: Iterative spectral correction for speech reconstructed from compressed vocal tract geometry"
+type: software
+authors:
+  - family-names: "Mahant"
+    given-names: "Devansh"
+year: 2026
+license: MIT
+repository-code: "https://github.com/8dazo/airway"
