@@ -74,7 +74,7 @@ The [scorer](scoring.py) exposes tokenization and edit distance for supplied tex
 
 ## Build the paper
 
-The [LaTeX article](paper/Airway.tex) has six figures, five tables and an inline bibliography. Keep [figures](paper/figures) beside Airway.tex when building. The repository copy omits the byline. Repository links and commit history may identify the author.
+The [LaTeX article](paper/Airway.tex) has six figures, five tables and an inline bibliography. Keep [figures](paper/figures) beside Airway.tex when building.
 
 ```bash
 cd paper

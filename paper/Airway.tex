@@ -8,7 +8,7 @@
 \definecolor{rust}{HTML}{9C421C}
 \definecolor{grid}{HTML}{CED9DD}
 \definecolor{slate}{HTML}{405663}
-\hypersetup{pdftitle={Iterative spectral correction for speech reconstructed from compressed vocal tract geometry},pdfauthor={Anonymous},colorlinks=true,citecolor=teal,urlcolor=teal,linkcolor=teal}
+\hypersetup{pdftitle={Iterative spectral correction for speech reconstructed from compressed vocal tract geometry},pdfauthor={Devansh Mahant},colorlinks=true,citecolor=teal,urlcolor=teal,linkcolor=teal}
 \newcommand{\doi}[2]{\href{https://doi.org/#1}{#2}}
 \setlength{\intextsep}{10pt plus 2pt minus 2pt}
 \setlength{\emergencystretch}{2em}
@@ -24,10 +24,13 @@
 \clubpenalty=10000
 \raggedbottom
 \title{Iterative spectral correction for speech reconstructed from compressed vocal tract geometry}
-\author{Anonymous}
+\author{Devansh Mahant\\[2pt]
+  \small Independent Researcher\\
+  \small\href{mailto:devansh21y@gmail.com}{\texttt{devansh21y@gmail.com}}}
 \date{}
 \begin{document}
 \maketitle
+\vspace{-1.6em}
 \begin{abstract}
 When a simulated vocal tract and its excitation are fixed, how much can a decoder recover by matching the same quantized band energies more closely? We compare one pass of interpolated spectral gains with a decoder that applies three further residual corrections. On 60 English VoxPopuli utterances mixed with competing speech or synthetic noise, the primary wav2vec 2.0 recognizer made 301 instead of 323 edits across 401 words. Word error rate fell from 80.55\% to 75.06\%, a reduction of 5.49 percentage points (paired 95\% confidence interval 1.69 to 9.67). The Vosk estimate was 3.49 points (95\% interval $-1.26$ to 8.37), so the prespecified criterion for agreement across recognizers was unmet. In an exploratory sweep on the same utterances and 30 VCTK utterances, waveform band error fell at every tested step from one to twelve passes on all 90 mixtures. Recognition error did not fall consistently. The 3,700-byte budget per three-second input excludes excitation and shared models. The results concern automatic recognition and leave listener intelligibility and the full transmission rate unresolved.
 \end{abstract}
