@@ -1,6 +1,7 @@
+\newcommand{\DoNotLoadEpstopdf}{}
 \documentclass[11pt,letterpaper]{article}
 \usepackage[textwidth=465pt,textheight=661pt,footskip=29pt]{geometry}
-\usepackage{amsmath,booktabs,xcolor}
+\usepackage{amsmath,booktabs,xcolor,graphicx}
 \usepackage{hyperref}
 \definecolor{ink}{HTML}{162B3E}
 \definecolor{teal}{HTML}{006960}
@@ -9,8 +10,9 @@
 \definecolor{slate}{HTML}{405663}
 \hypersetup{pdftitle={Iterative spectral correction for speech reconstructed from compressed vocal tract geometry},pdfauthor={Anonymous},colorlinks=true,citecolor=teal,urlcolor=teal,linkcolor=teal}
 \newcommand{\doi}[2]{\href{https://doi.org/#1}{#2}}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}
 \setlength{\emergencystretch}{2em}
-\setlength{\parskip}{2pt}
+\setlength{\parskip}{1.7pt}
 \setlength{\parindent}{1.2em}
 \setlength{\abovecaptionskip}{6pt}
 \setlength{\belowcaptionskip}{4pt}
@@ -31,16 +33,25 @@ When a simulated vocal tract and its excitation are fixed, how much can a decode
 \end{abstract}
 
 \section{Introduction}
-Speech reconstructed from a vocal tract model can resemble its own simulation closely and still lose information needed to recognize words. This distinction matters when deciding where to spend a limited number of bits. A decoder that already receives a coarse description of spectral energy might extract more from it before the encoder sends additional detail.
+During voiced speech, air from the lungs drives vocal fold vibration. The cavities of the throat, mouth and nose shape the resulting sound~\cite{voice}. In a simplified acoustic model, an excitation signal drives a tube whose cross-sectional areas vary over time (Figure~\ref{path}). A decoder can reproduce that simulation faithfully and still lose information needed to recognize words. How much of that loss can a decoder recover using the spectral information it already receives?
 
 We study this question with the differentiable acoustic simulator of Chen et al.~\cite{chen}. Earlier work established the importance of temporal envelopes in human recognition~\cite{shannon}, examined spectral and temporal cues for people and machines~\cite{hu}, and used speech resynthesis to probe feature representations~\cite{demuynck}. Valin's use of interpolated gains across overlapping frequency bands~\cite{valin} motivates our baseline. Interpolation can leave the energy of an individual band short of its target because neighboring bands share frequency bins.
 
 A related problem arises when estimating a signal from a modified short-time Fourier transform. Griffin and Lim~\cite{griffin} iteratively reconstruct a signal from specified spectral magnitudes. Here the simulator supplies the initial phase, and the packet specifies only 16 overlapping band gains per time step. We update spectral magnitudes in memory and synthesize once. This distinction motivates measuring the discrepancy both before synthesis and after reanalyzing the waveform.
 
-Our primary test asks whether repeated corrections reduce automatic word errors on a new corpus after an exploratory observation on VCTK. We separately examine a higher-resolution spectral envelope, the effect of filtering before reconstruction and the relationship between band error and word error. We use three short labels throughout. \textbf{5B} is the one-pass geometry baseline, \textbf{R4} applies four passes to the same packet and \textbf{5C} applies a 48-band envelope directly to the estimated excitation. Only the first two isolate the effect of decoder iteration.
+We first explored repeated spectral correction on VCTK and then fixed the primary comparison for VoxPopuli. We separately examine a higher-resolution spectral envelope, the effect of filtering before reconstruction and the relationship between band error and word error. \textbf{5B} is the one-pass geometry baseline, \textbf{R4} applies four passes to the same packet and \textbf{5C} applies a 48-band envelope directly to the estimated excitation. Only the first two isolate the effect of decoder iteration.
 
-\begin{figure}[htbp]
-\centering\begingroup\setlength{\unitlength}{1pt}\sffamily\small
+\begin{figure}[t]
+\centering
+\begin{minipage}[c]{.535\linewidth}
+{\sffamily\small\bfseries A\quad Voice production}\par
+\includegraphics[width=\linewidth]{figures/voice.jpg}
+\end{minipage}\hfill
+\begin{minipage}[c]{.435\linewidth}
+\includegraphics[width=\linewidth]{figures/model.pdf}
+\end{minipage}\par
+\vspace{4pt}
+\begingroup\setlength{\unitlength}{1pt}\sffamily\small
 \begin{picture}(455,64)
 \put(0,14){\color{ink}\framebox(133,36){\shortstack{Decoded geometry\\and shared excitation}}}
 \put(133,32){\vector(1,0){16}}
@@ -52,14 +63,14 @@ Our primary test asks whether repeated corrections reduce automatic word errors 
 \put(303,42){\color{ink}\framebox(150,22){5B \quad Synthesize now}}
 \put(303,0){\color{teal}\framebox(150,22){R4 \quad Three more updates}}
 \end{picture}\endgroup
-\caption{The two decoders share a first pass. Each subsequent R4 update adjusts for excess or missing energy in each band. Both paths synthesize the waveform only once.}\label{path}
+\caption{From vocal fold vibration to spectral correction. (A) Human voice production, reproduced from NIDCD, National Institutes of Health~\cite{voice}. (B--C) Illustrative excitation pulses and tube geometry. Neither is a measurement from a participant. (D) The decoder's 16 overlapping frequency weights. Both paths use the same excitation, geometry and gain codes. R4 corrects residual power three more times before synthesis.}\label{path}
 \end{figure}
 
 \section{Reconstruction from a fixed packet}
 \subsection{Signal path and geometry}
 Each mono 16 kHz recording is centered in a three-second input. We subtract its mean and normalize its peak. The usual front end measures the standard deviations of 20 ms blocks in the central 1.6 s. When their 15th percentile divided by the standard deviation of the full central interval reaches 0.10, we apply GTCRN~\cite{rong} and renormalize. Otherwise we retain the input. This threshold is our design choice. Call the result $x$. The encoder never receives the reference text or an isolated target for a mixture.
 
-The frozen English diffTLM model~\cite{chen} uses the checkpoint \texttt{difftlm-english.safetensors} from \href{https://huggingface.co/emc348/difftlm}{\texttt{emc348/difftlm}}. It supplies an excitation estimate and 32 tube areas. We encode 149 frames of 31 varying log areas with a linear transform fitted on 120 LibriTTS-R clips, scalar quantization, temporal differencing and Rice coding. The first area is constant and stored in the header. We choose the quantizer step by testing packet length. The decoder inverts the transform, interpolates to 477 steps and bounds the areas to $[0.01,16]$ before simulation. The shared $31\times31$ inverse transform requires 3,844 bytes once. Its basis combines a local spectral sensitivity metric with the second moment of successive log-area differences. The encoder runs the same decoder locally to obtain the simulated carrier $s$.
+The frozen English diffTLM model~\cite{chen} uses the checkpoint \texttt{difftlm-english.safetensors} from \href{https://huggingface.co/emc348/difftlm}{\texttt{emc348/difftlm}}. It estimates the excitation and 32 tube areas from audio. We have no direct measurements of vocal fold motion or anatomy. We encode 149 frames of 31 varying log areas with a linear transform fitted on 120 LibriTTS-R clips, scalar quantization, temporal differencing and Rice coding. The first area is constant and stored in the header. We choose the quantizer step by testing packet length. The decoder inverts the transform, interpolates to 477 steps and bounds the areas to $[0.01,16]$ before simulation. The shared $31\times31$ inverse transform requires 3,844 bytes once. Its basis combines a local spectral sensitivity metric with the second moment of successive log-area differences. The encoder runs the same decoder locally to obtain the simulated carrier $s$.
 
 \subsection{One correction pass (5B)}
 We analyze $x$ and $s$ with 40 ms sine windows, a 20 ms hop and 10 ms reflection padding on each side. For $B$ bands, let $W_{fb}$ be triangular weights at frequency bin $f$ obtained by linear interpolation between centers $300(8300/300)^{b/(B-1)}-300$ Hz, $0\le b<B$. For complex spectrum $Z$, define $P_{tb}(Z)=\sum_f W_{fb}|Z_{tf}|^2$. For each signal separately, divide its power spectrum by its global mean across time and frequency before summing to obtain $\widetilde P$. With $B=16$, we encode
@@ -163,7 +174,7 @@ Could the decoder improve recognition with the original 5B gains? On VCTK II, R4
 \end{figure}
 
 \subsection{Prespecified VoxPopuli comparison}
-We encoded each of the 120 inputs once (Table~\ref{r4scores}). Synthesizing after the first R4 pass reproduced the 5B waveform sample for sample on every input. Both decoders used 3,696--3,700 bytes per three-second input plus the same excitation. The primary recognizer made 22 fewer edits over 401 challenged words. Of 60 speakers, 19 improved, 31 tied and 10 worsened. Omitting any one speaker gave reductions between 4.57 and 5.93 points.
+We encoded each of the 120 inputs once (Table~\ref{r4scores}). Synthesizing after the first R4 pass reproduced the 5B waveform sample for sample on every input. Both decoders used 3,696--3,700 bytes per three-second input plus the same excitation. The primary recognizer made 22 fewer edits over 401 challenged words. Of 60 speakers, 19 improved, 31 tied and 10 worsened (Figure~\ref{speakers}). Omitting any one speaker gave reductions between 4.57 and 5.93 points.
 
 \begin{table}[htbp]
 \centering\small
@@ -190,7 +201,7 @@ An exact two-sided sign-flip test on paired edit differences gave $p=0.0156$ und
 
 \section{What explains the 48-band result?}\label{comp}
 \subsection{A comparison without geometry}
-The 5C comparator (Table~\ref{ablation}) uses the estimated excitation without the acoustic tube. It encodes 48 band powers $A_{tb}(X)$ relative to their maximum across the input, in 4 dB steps from $-60$ to 0 dB. The decoded powers become the targets in Eq.~(2). For this family we divide the initial spectrum by its peak magnitude and add the transform of a Gaussian waveform (NumPy \texttt{default\_rng(951)}, standard normal samples scaled by $5\times10^{-7}$). All four passes correct residuals, followed by synthesis and peak normalization. H16, also called T16, uses 16 bands on the simulated carrier.
+The 5C comparator (Table~\ref{ablation}) uses the estimated excitation without the acoustic tube. It encodes 48 band powers $A_{tb}(X)$ relative to their maximum across the input, in 4 dB steps from $-60$ to 0 dB. The decoded powers become the targets in Eq.~(2). For this family we divide the initial spectrum by its peak magnitude and add the transform of a Gaussian waveform (NumPy \texttt{default\_rng(951)}, standard normal samples scaled by $5\times10^{-7}$). All four passes correct residuals, followed by synthesis and peak normalization. H16 (T16) and E16 use 16 bands on the simulated and excitation carriers, respectively.
 
 An early LibriSpeech pilot with 15 targets and three reused interfering voices gave 76 edits for 5B and 64 for 5C in 104 words. The paired reduction was uncertain (11.54 points, CI $-2.22$ to $27.37$). The pilot interval conditions on those three interferers. On VCTK I, 5B yielded 53.88\% WER (CI 45.19 to 62.82). Adding its gains to the same geometry reduced WER by 10.34 points (3.69 to 16.39). Relative to 5B, 5C reduced WER by 11.21 points (3.54 to 19.16), while predicted quality fell by 0.192 ($-0.273$ to $-0.110$).
 
@@ -321,6 +332,66 @@ For synthetic and original controls we reused the archived gated outputs. The ga
 \subsection{An exploratory sweep on previously scored inputs}
 We decoded the same VCTK II and VoxPopuli packets at 1, 2, 3, 4, 6, 8 and 12 passes, retaining the original carriers. The 90 originals and 90 challenges gave 1,260 reconstructions. For each input we computed the root mean square (RMS) of $10\log_{10}(A_{tb}/T_{tb})$ across the full three seconds wherever $T_{tb}>10^{-6}\max T$. We floored both powers at $10^{-18}$. We measured $A$ first on the corrected spectrum and then on the reanalyzed waveform before scoring normalization. The target is derived from the quantized gains, so this statistic measures agreement with the packet.
 
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=.99\linewidth]{figures/sweep.pdf}
+\caption{Challenged speech in the exploratory replay. (A--B) Mean RMS band error for each pass count. (C) Pooled WER at one pass minus WER at the indicated count. Positive values favor additional passes. Values use unrounded counts from the replay, so the Vosk baseline can differ from Figure~\ref{four}. Table~\ref{sweep} lists the absolute values.}\label{curves}
+\end{figure}
+
+Figure~\ref{curves} shows that waveform error fell at every tested step for 90 of 90 challenges and 80 of 90 originals. On VoxPopuli challenges the first three additional passes reduced mean waveform error by 0.638 dB. Eight more passes saved only another 0.159 dB. Between three and four passes the primary recognizer made four \emph{more} errors even as spectral error decreased (Table~\ref{sweep}). We compared each of 2, 3, 6, 8 and 12 passes with four on each corpus and each recognizer. The smallest two-sided exact sign-flip $p$ was 0.137. All 20 Holm-adjusted values were 1.00~\cite{holm}. The optimal pass count remains unresolved. A larger independent sample would be needed to test a selected alternative.
+
+\subsection{Clipping and computation}
+We counted rounded indices outside $[-8,7]$ before clamping. Among challenged VoxPopuli inputs, 2,222 codes fell below the range and 17 exceeded it (1.55\% of 144,000 codes). On VCTK II these counts were 37 and 284 (0.45\% of 72,000). A code at an endpoint can also result from in-range rounding. Additional updates cannot recover the original value of a clipped gain.
+
+With the carrier supplied, unpacking gains, analysis, correction and synthesis took median times of 4.35, 7.73 and 15.32 ms at one, four and twelve passes. We took the median of three shuffled timings after warm-up per input, then the median over 180 inputs on an Intel Xeon CPU. Geometry decoding and rendering alone took a median 6.91 s per three-second input. These timings exclude model inference, scoring and file access.
+
+\subsection{Recognition variability on identical signals}
+The replay matched the scoring PCM digests and wav2vec transcripts for all 360 one- and four-pass outputs. Vosk changed 25 transcripts and 16 edit counts. On VoxPopuli challenges its estimated reduction shifted from 3.49 to 3.99 pp. Both 95\% intervals included zero under the same 100,000 resamples. An earlier run on an AMD EPYC CPU stopped before scoring because the excitation digest differed. The unchanged procedure succeeded on Intel Xeon. This comparison does not isolate the cause.
+
+We also decoded each of the first ten challenges per corpus three times with Vosk at every pass count. Six of the 140 input and pass-count combinations produced more than one transcript, and three produced more than one edit count. These repeat measurements sample only a small subset of the sweep.
+
+For the same 30 competing voices, four scoring runs yielded 161, 163, 167 and 165 Vosk edits with gated 5B. R4 yielded 152 each time. The estimated reductions ranged from 4.71 to 7.85 pp. Under matched resampling (seed 99002), two of the four intervals included zero. Holding the 122 bypass edits fixed while changing the gated run moved the bypass estimate from 20.42 to 23.56 pp. Repeated decodes of the same audio give no additional speakers.
+
+\section{Discussion and limitations}
+The primary comparison isolates a decoder change. Both systems start with the same simulated spectrum and synthesize once. The first pass interpolates adjacent gains, which need not realize each band's target power. Further passes measure the remaining discrepancy. Window overlap then couples neighboring frames during synthesis. The widening gap between the curves in Figure~\ref{curves} illustrates why a small residual inside the decoder can coexist with appreciable waveform error. The algorithm has no demonstrated guarantee of monotone improvement after synthesis.
+
+The comparison with 5C addresses a separate question. Dropping the tube at 16 bands cost 25 edits on VCTK I. Finer frequency resolution with the same 20 ms hop recovered that loss. At 48 bands the tube and excitation systems differed by only three edits, but retaining the tube exceeded the byte ceiling (Appendix~\ref{extras}). These results leave room for both geometry and envelope resolution to matter.
+
+The comparison of full and compressed geometry concerns the model's predicted areas. We have no anatomical reference. The decoder also needs the excitation, which can itself carry speech cues. Its transmission cost, end-to-end latency and performance on continuous speech remain unmeasured. Prior exposure of pretrained models to these speakers cannot be excluded. The codec comparisons cannot establish a rate advantage.
+
+Short parliamentary excerpts can include partial sentences, background sound and imperfect alignment. Each target supplied one segment. Competing speech and synthetic noise involved different speakers, and their equal allocation was experimental. The filter test revisited a subgroup selected after observing the earlier results. Speech enhancement artifacts can affect machines and listeners differently~\cite{araki}. Neither the observed error reductions nor the predicted quality scores establish human intelligibility, naturalness or preference.
+
+\section{Conclusion}
+On 60 VoxPopuli challenges, four passes saved 22 word edits for wav2vec 2.0 at fixed packet size. Residual WER remained 75.06\%, and the Vosk interval included zero. The pass sweep supports closer matching to the encoded energies across the tested mixtures, with no consistent ranking of later passes by recognition. We retain 5B as the geometry baseline and 5C as a separate acoustic comparison. Selecting a new pass count or a selective filter bypass requires evaluation on untouched speakers.
+
+\section*{Data and code availability}
+The \href{https://github.com/8dazo/airway/tree/695c961f9514f9dee5561373dbfb5b6b633ac668}{Airway analysis release (revision \texttt{695c961})} provides per-target scores, packet and waveform digests, a model manifest, the spectral decoder, text scoring and paired analyses. Running \texttt{python3 reproduce.py --sensitivity --out results} regenerates the principal estimates, Figures~\ref{four} and~\ref{bypass} and the data for Table~\ref{sweep}. The companion \href{https://github.com/8dazo/airway/blob/main/plot_results.py}{plotting script} draws the model panels and Figures~\ref{curves}, \ref{components} and~\ref{speakers} from the decoder definition and released scores. The release supports reanalysis of recorded measurements. It omits recordings, transcripts, learned transforms, model weights and the complete inference pipeline. A matching digest checks identity of the recorded artifacts. It cannot regenerate a waveform. The \href{https://github.com/8dazo/airway/blob/695c961f9514f9dee5561373dbfb5b6b633ac668/SCORING.md}{scoring specification} gives the sample selection rules, challenge generator, signal scaling and recognizer settings.
+
+\section*{Use of AI tools}
+OpenAI ChatGPT and Codex assisted with experimental programming, execution, analysis, figure preparation, citation checks and manuscript drafting.
+
+\appendix
+\section{Additional geometry controls}\label{extras}
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=.98\linewidth]{figures/components.pdf}
+\caption{Changing the number of absolute levels at a fixed 20 ms hop. Lines connect four-pass systems that use the same type of carrier. The dashed line marks the one-pass baseline. The open circle (*) exceeds the 3,700-byte ceiling. All comparisons exclude shared models and excitation.}\label{components}
+\end{figure}
+On VCTK I (Figure~\ref{components}), fitting 48 absolute levels to the simulated carrier with standard geometry (T48) used 6,097--6,100 bytes per challenged input and yielded 96 edits in 232 words (41.38\%). This exceeds the 3,700-byte ceiling. Its three-edit difference from 5C cannot establish an advantage at equal cost.
+
+On VCTK II a short geometry profile (H48) left 996 bytes for geometry and used three bits per level. It made 85 errors against 83 for 5C over 161 challenged words. Mean log-area RMS error relative to the model increased from 0.029 for 5B to 0.467 for H48. Band count, quantization precision and geometry allocation changed together.
+
+\clearpage
+\section{Recognition changes by target}\label{joint}
+We compared the original one- and four-pass edit counts for each VoxPopuli target. Both recognizers made fewer edits on six recordings, the same number on 19 and more on two. They moved in opposite directions on eight recordings (Figure~\ref{speakers}). The remaining 25 had a change for just one recognizer. A tie in counts can hide a change in the words recognized. This descriptive comparison uses a single scoring run.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.99\linewidth]{figures/speakers.pdf}
+\caption{Original VoxPopuli challenges. (A) The number of edits saved by R4 for each target, grouped by interference type. Each group has 30 targets. (B) Each cell counts targets by the change in edits from 5B to R4. Rows give wav2vec 2.0 and columns give Vosk. Darker cells contain more targets.}\label{speakers}
+\end{figure}
+
+\section{Absolute results from the pass sweep}
 \begin{table}[htbp]
 \centering\small
 \caption{Pass sweep on challenged recordings. Each panel gives mean RMS error in dB before synthesis (Spec.) and after reanalysis (Wave), followed by pooled WER in percent for wav2vec 2.0 (W2V) and Vosk. All columns use the replay run.}\label{sweep}
@@ -340,49 +411,11 @@ Passes & Spec. & Wave & W2V & Vosk & Spec. & Wave & W2V & Vosk\\\midrule
 \end{tabular*}
 \end{table}
 
-Waveform error fell at every tested step for 90 of 90 challenges and 80 of 90 originals. On VoxPopuli challenges the first three additional passes reduced mean waveform error by 0.638 dB. Eight more passes saved only another 0.159 dB. Between three and four passes the primary recognizer made four \emph{more} errors even as spectral error decreased (Table~\ref{sweep}). We compared each of 2, 3, 6, 8 and 12 passes with four on each corpus and each recognizer. The smallest two-sided exact sign-flip $p$ was 0.137. All 20 Holm-adjusted values were 1.00~\cite{holm}. The optimal pass count remains unresolved. A larger independent sample would be needed to test a selected alternative.
-
-\subsection{Clipping and computation}
-We counted rounded indices outside $[-8,7]$ before clamping. Among challenged VoxPopuli inputs, 2,222 codes fell below the range and 17 exceeded it (1.55\% of 144,000 codes). On VCTK II these counts were 37 and 284 (0.45\% of 72,000). A code at an endpoint can also result from in-range rounding. Additional updates cannot recover the original value of a clipped gain.
-
-With the carrier supplied, unpacking gains, analysis, correction and synthesis took median times of 4.35, 7.73 and 15.32 ms at one, four and twelve passes. We took the median of three shuffled timings after warm-up per input, then the median over 180 inputs on an Intel Xeon CPU. Geometry decoding and rendering alone took a median 6.91 s per three-second input. These timings exclude model inference, scoring and file access.
-
-\subsection{Recognition variability on identical signals}
-The replay matched the scoring PCM digests and wav2vec transcripts for all 360 one- and four-pass outputs. Vosk changed 25 transcripts and 16 edit counts. On VoxPopuli challenges its estimated reduction shifted from 3.49 to 3.99 pp. Both 95\% intervals included zero under the same 100,000 resamples. An earlier run on an AMD EPYC CPU stopped before scoring because the excitation digest differed. The unchanged procedure succeeded on Intel Xeon. This comparison does not isolate the cause.
-
-We also decoded each of the first ten challenges per corpus three times with Vosk at every pass count. Six of the 140 input and pass-count combinations produced more than one transcript, and three produced more than one edit count. These repeat measurements sample only a small subset of the sweep.
-
-For the same 30 competing voices, four scoring runs yielded 161, 163, 167 and 165 Vosk edits with gated 5B. R4 yielded 152 each time. The estimated reductions ranged from 4.71 to 7.85 pp. Under matched resampling (seed 99002), two of the four intervals included zero. Holding the 122 bypass edits fixed while changing the gated run moved the bypass estimate from 20.42 to 23.56 pp. Repeated decodes of the same audio give no additional speakers.
-
-\section{Discussion and limitations}
-The primary comparison isolates a decoder change. Both systems start with the same simulated spectrum and both synthesize once. The first pass interpolates adjacent gains, which need not realize each band's target power. Further passes measure the remaining discrepancy. Window overlap then couples neighboring frames during synthesis. The widening gap between the two error columns in Table~\ref{sweep} illustrates why a small residual inside the decoder can coexist with appreciable waveform error. The algorithm has no demonstrated guarantee of monotone improvement after synthesis.
-
-The comparison with 5C addresses a separate question. Dropping the tube at 16 bands cost 25 edits on VCTK I. Finer frequency resolution with the same 20 ms hop recovered that loss. At 48 bands the tube and excitation systems differed by only three edits, but retaining the tube exceeded the byte ceiling (Appendix~\ref{extras}). These results leave room for both geometry and envelope resolution to matter.
-
-The comparison of full and compressed geometry concerns the model's predicted areas. We have no anatomical reference. The decoder also needs the excitation, which can itself carry speech cues. Its transmission cost, end-to-end latency and performance on continuous speech remain unmeasured. Prior exposure of pretrained models to these speakers cannot be excluded. The codec comparisons cannot establish a rate advantage.
-
-Short parliamentary excerpts can include partial sentences, background sound and imperfect alignment. Each target supplied one segment. Competing speech and synthetic noise involved different speakers, and their equal allocation was experimental. The filter test revisited a subgroup selected after observing the earlier results. Speech enhancement artifacts can affect machines and listeners differently~\cite{araki}. Neither the observed error reductions nor the predicted quality scores establish human intelligibility, naturalness or preference.
-
-\newpage
-\section{Conclusion}
-On 60 VoxPopuli challenges, four passes saved 22 word edits for wav2vec 2.0 at fixed packet size. Residual WER remained 75.06\%, and the Vosk interval included zero. The pass sweep supports closer matching to the encoded energies across the tested mixtures, with no consistent ranking of later passes by recognition. We retain 5B as the geometry baseline and 5C as a separate acoustic comparison. Selecting a new pass count or a selective filter bypass requires evaluation on untouched speakers.
-
-\section*{Data and code availability}
-The \href{https://github.com/8dazo/airway/tree/695c961f9514f9dee5561373dbfb5b6b633ac668}{Airway analysis release (revision \texttt{695c961})} provides per-target scores, packet and waveform digests, a model manifest, the spectral decoder, text scoring and paired analyses. Running \texttt{python3 reproduce.py --sensitivity --out results} regenerates the principal estimates, Figures~\ref{four} and~\ref{bypass} and the data for Table~\ref{sweep}. The release supports reanalysis of recorded measurements. It omits recordings, transcripts, learned transforms, model weights and the complete inference pipeline. A matching digest checks identity of the recorded artifacts. It cannot regenerate a waveform. The \href{https://github.com/8dazo/airway/blob/695c961f9514f9dee5561373dbfb5b6b633ac668/SCORING.md}{scoring specification} gives the sample selection rules, challenge generator, signal scaling and recognizer settings.
-
-\section*{Use of AI tools}
-OpenAI ChatGPT and Codex assisted with experimental programming, execution, analysis, figure preparation, citation checks and manuscript drafting.
-
-\appendix
-\section{Additional geometry controls}\label{extras}
-On VCTK I, fitting 48 absolute levels to the simulated carrier with standard geometry (T48) used 6,097--6,100 bytes per challenged input and yielded 96 edits in 232 words (41.38\%). This exceeds the 3,700-byte ceiling. Its three-edit difference from 5C cannot establish an advantage at equal cost.
-
-On VCTK II a short geometry profile (H48) left 996 bytes for geometry and used three bits per level. It made 85 errors against 83 for 5C over 161 challenged words. Mean log-area RMS error relative to the model increased from 0.029 for 5B to 0.467 for H48. Band count, quantization precision and geometry allocation changed together.
-
 \clearpage
 \small
 \begin{thebibliography}{99}
-\setlength{\itemsep}{2pt}\setlength{\parskip}{0pt}
+\setlength{\itemsep}{1.5pt}\setlength{\parskip}{0pt}
+\bibitem{voice} National Institute on Deafness and Other Communication Disorders, National Institutes of Health. \href{https://www.nidcd.nih.gov/health/taking-care-your-voice}{Taking Care of Your Voice}. NIH Publication 14-5160, p.~1, illustration of structures involved in voice production.
 \bibitem{chen} E. M. Chen, J. W. Lee and V. Sitzmann.
 \href{https://arxiv.org/abs/2609.36737}{Reconstructing the Vocal Tract with Differentiable Acoustic Simulation}. arXiv:2609.36737, 2026, pp. 3--6. \href{https://github.com/echen01/diffTLM}{Implementation}.
 \bibitem{shannon} R. V. Shannon, F.-G. Zeng, V. Kamath, J. Wygonski and M. Ekelid.

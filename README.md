@@ -74,7 +74,7 @@ The [scorer](scoring.py) exposes tokenization and edit distance for supplied tex
 
 ## Build the paper
 
-The [source](paper/Airway.tex) is a self-contained LaTeX article with three vector figures, five tables and an inline bibliography. The repository copy omits the byline. Repository links and commit history may identify the author.
+The [LaTeX article](paper/Airway.tex) has six figures, five tables and an inline bibliography. Keep [figures](paper/figures) beside Airway.tex when building. The repository copy omits the byline. Repository links and commit history may identify the author.
 
 ```bash
 cd paper
@@ -83,3 +83,23 @@ pdflatex -no-shell-escape -halt-on-error Airway.tex
 ```
 
 The PDF was built with TeX Live 2026. Table 5 uses the replay measurements from `pass_summary.csv`. Its Vosk counts can differ from the original run in Figure 2.
+
+## Regenerate the additional figures
+
+The checked-in artwork is sufficient for the LaTeX build. To recompute the vector plots from the release, run these commands from the repository root. Use a fresh output directory.
+
+```bash
+python3 -m pip install 'matplotlib>=3.8,<4'
+python3 plot_results.py --out plots
+```
+
+The [plotting script](plot_results.py) validates the input tables before drawing the following PDFs. The release was rendered with Matplotlib 3.11.2 and NumPy 2.5.5.
+
+| File | Figure | Source |
+| --- | --- | --- |
+| model.pdf | 1 B–D | Illustrative pulses and a synthetic 32-section profile, followed by the decoder's actual 16 analysis weights |
+| sweep.pdf | 4 | The 6C and 6D replay of challenged inputs. Positive values are WER reductions from the one-pass replay |
+| components.pdf | 5 | VCTK I study 6B, using 232 words for every point. T48 exceeds the packet budget |
+| speakers.pdf | 6 | The original 60 paired VoxPopuli challenges in study 6D. Counts refer to recordings, with one per speaker |
+
+Figure 1A uses the unmodified [voice production illustration](https://www.nidcd.nih.gov/sites/default/files/Content%20Images/NIDCD-TakingCareOfYourVoice-Figure1.jpg) from [Taking Care of Your Voice](https://www.nidcd.nih.gov/health/taking-care-your-voice), National Institute on Deafness and Other Communication Disorders, National Institutes of Health. See the [NIDCD copyright policy](https://www.nidcd.nih.gov/policies). The drawings illustrate speech production. The study contains no anatomical measurements of these speakers.
