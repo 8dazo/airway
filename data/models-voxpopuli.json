@@ -1,0 +1,23 @@
+{
+  "versions": {
+    "torch": "2.14.1+cpu",
+    "torchaudio": "2.11.0+cpu",
+    "numpy": "2.4.6",
+    "onnxruntime": "1.32.0",
+    "vosk": "0.3.45",
+    "sherpa-onnx": "2.0.4",
+    "flax": "0.12.12",
+    "jax": "0.11.1",
+    "pystoi": "0.4.1",
+    "scipy": "1.16.3"
+  },
+  "sig_bak_ovr.onnx": "269fbebdb513aa23cddfbb593542ecc540284a91849ac50516870e1ac78f6edd",
+  "vosk-model-small-en-us-0.15.zip": "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498",
+  "w2v_files": {
+    "wav2vec2_fairseq_base_ls960_asr_ls960.pth": "488fd4f16de84438ffc945334278c1b9fb9b7159a806c1080b16111a958c945d"
+  },
+  "commit": "cce8464fe9a8c1f8f781155bfb7f68217fae649a",
+  "checkpoint": "89eee6303a72f65aa92055930fbd75d0dfdadb0252d11ba725123b23d5085de6",
+  "device": "cpu",
+  "gtcrn_simple.onnx": "e77603ac0c23dac3227dd2d7135b3a585cbee2679048aecfa886657d3ae1b534"
+}
