@@ -39,9 +39,9 @@ python3 reproduce.py --sensitivity --out results
 
 This command writes recalculated tables and both LaTeX figure fragments. [The data guide](data/README.md) explains the output files, resampling design and assumptions. The original estimates retain their 10,000 draws. The sensitivity run gives a wav2vec interval of 1.52 to 9.75 points and a Vosk interval of −1.31 to 8.42.
 
-## Supplementary findings
+## Sensitivity and replay checks
 
-These analyses reuse the original speakers. They extend the linked manuscript and do not constitute independent validation.
+Sections 4 and 7 report additional analyses on the original speakers. These checks measure sensitivity to resampling, scoring and pass count. Independent validation would require new speakers.
 
 - **Speaker influence.** On VoxPopuli, R4 reduced wav2vec edits for 19 targets, tied for 31 and increased them for 10. The pooled reduction ranged from 3.64 to 6.32 points after omitting every possible pair of speakers. These are point estimates.
 - **Scoring stability.** Across the VCTK II and VoxPopuli replays, all 360 one- and four-pass PCM digests matched. Vosk changed 25 transcripts and 16 edit counts. The wav2vec transcripts matched throughout. Each bootstrap interval conditions on one scoring run.
@@ -74,4 +74,12 @@ The [scorer](scoring.py) exposes tokenization and edit distance for supplied tex
 
 ## Build the paper
 
-The [source](paper/Airway.tex) embeds the figures and bibliography. Run `tectonic paper/Airway.tex` or compile twice with XeLaTeX. The included PDF is the anonymous review manuscript.
+The [source](paper/Airway.tex) is a self-contained LaTeX article with three vector figures, five tables and an inline bibliography. The repository copy omits the byline. Repository links and commit history may identify the author.
+
+```bash
+cd paper
+pdflatex -no-shell-escape -halt-on-error Airway.tex
+pdflatex -no-shell-escape -halt-on-error Airway.tex
+```
+
+The PDF was built with TeX Live 2026. Table 5 uses the replay measurements from `pass_summary.csv`. Its Vosk counts can differ from the original run in Figure 2.
