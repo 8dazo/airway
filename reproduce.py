@@ -2,6 +2,10 @@
 
 import argparse
 import csv
+import hashlib
+import json
+from validation import check, index, validate
+from supplement import summarize, sensitivity
 from pathlib import Path
 import numpy as np
 
@@ -20,11 +24,27 @@ DRAWS = 10000
 
 def read(name):
     with (ROOT / "data" / name).open(encoding="utf-8", newline="") as f:
-        return list(csv.DictReader(f))
+        reader = csv.DictReader(f)
+        rows = list(reader)
+        if (
+            not rows
+            or len(set(reader.fieldnames)) != len(reader.fieldnames)
+            or any(None in r or None in r.values() for r in rows)
+        ):
+            raise ValueError(f"Malformed table: {name}")
+        return rows
+
+
+def fingerprint(rows):
+    """Check published values independently of CSV ordering or line endings."""
+    records = sorted(
+        json.dumps(row, sort_keys=True, separators=(",", ":")) for row in rows
+    )
+    return hashlib.sha256("\n".join(records).encode()).hexdigest()
 
 
 def draws(study, group, records):
-    """Keep matched subjects and resample within assigned noise type."""
+    """Keep matched subjects and resample within voice and pooled synthetic strata."""
     rng = np.random.default_rng(SEEDS[study])
     n = len(records)
     if study in ("5C", "6E"):
@@ -47,37 +67,54 @@ def draws(study, group, records):
 
 def estimate(rows, spec):
     study, group, k = spec["study"], spec["group"], spec["metric"]
+    direction = spec.get("direction", "gain")
 
-    def collect(method):
-        return [
+    def collect(method, condition):
+        selected = [
             r
             for r in rows
             if r["study"] == study
             and r["method"] == method
             and (
-                r["group"] == group
-                or (group == "challenge" and r["group"] in ("voice", "synthetic"))
+                r["group"] == condition
+                or (condition == "challenge" and r["group"] in ("voice", "synthetic"))
             )
         ]
+        return sorted(selected, key=lambda r: int(r["subject"]))
 
-    a, b = collect(spec["control"]), collect(spec["candidate"])
-
-    def keys(rs):
-        return [(r["subject"], r["words"]) for r in rs]
-
-    if (
-        keys(a) != keys(b)
-        or len(a) != int(spec["n"])
-        or len({r["subject"] for r in a}) != len(a)
-    ):
-        raise ValueError(f"Unpaired records for {spec}")
+    a = collect(spec["control"], group)
+    ids = [r["subject"] for r in a]
+    check(len(set(ids)) == len(a) == int(spec["n"]) and len(a) > 0, spec)
     w = np.array([int(r["words"]) for r in a])
-    if min(w) < 1 or w.sum() != int(spec["words"]):
-        raise ValueError("Invalid reference count")
+    check(min(w) > 0 and w.sum() == int(spec["words"]), spec)
+
+    def values(method, condition):
+        b = collect(method, condition)
+        check(
+            [(r["subject"], r["words"]) for r in a]
+            == [(r["subject"], r["words"]) for r in b],
+            spec,
+        )
+        if condition == group:
+            check([r["group"] for r in a] == [r["group"] for r in b], spec)
+        v = np.array([float(r[k]) for r in b])
+        check(np.isfinite(v).all(), spec)
+        return v
+
+    def reduction(condition):
+        return values(spec["control"], condition) - values(spec["candidate"], condition)
+
+    if direction == "absolute_wer":
+        delta = values(spec["control"], group)
+    elif direction == "challenge_minus_original_gain":
+        delta = reduction(group) - reduction("original")
+    elif direction == "later_minus_earlier":
+        delta = -reduction(group)
+    elif direction == "gain":
+        delta = reduction(group)
+    else:
+        raise ValueError(f"Unknown direction: {direction}")
     ix = draws(study, group, a)
-    delta = np.array(
-        [float(control[k]) - float(candidate[k]) for control, candidate in zip(a, b)]
-    )
     if k in ("w2v", "vosk"):
         point = 100 * delta.sum() / w.sum()
         distribution = 100 * delta[ix].sum(axis=1) / w[ix].sum(axis=1)
@@ -85,6 +122,7 @@ def estimate(rows, spec):
         point = -delta.mean()
         distribution = -delta[ix].mean(axis=1)
     tail = (100 - float(spec["level"])) / 2
+    check(0 < tail < 50, spec)
     low, high = np.percentile(distribution, [tail, 100 - tail])
     return point, low, high
 
@@ -114,7 +152,7 @@ def forest(series, ticks):
         add(X(t), 14, rf"\color{{{col}}}\rule{{0.55pt}}{{{H - 30}pt}}")
         label(X(t), 6, "$" + str(t) + "$", "c")
     for i, (name, (pt, lo, hi), col) in enumerate(series):
-        assert ticks[0] <= lo <= pt <= hi <= ticks[-1]
+        check(ticks[0] <= lo <= pt <= hi <= ticks[-1], name)
         y = H - 26 - 20 * i
         label(0, y, name)
         label(454, y, "$" + rf"{pt:.2f}\;[{lo:.2f},\,{hi:.2f}]$", "r")
@@ -135,30 +173,61 @@ def main():
         type=Path,
         help="Write regenerated CSV and LaTeX figure fragments into a new folder",
     )
+    parser.add_argument(
+        "--sensitivity",
+        action="store_true",
+        help="Also run one million paired bootstrap draws for 6D and the 7 voice diagnostic",
+    )
     args = parser.parse_args()
-    scores = read("scores.csv")
-    specs = read("contrasts.csv")
-    if len(scores) != 2630 or len(specs) != 35:
-        raise ValueError("Unexpected number of records")
-    if len(
-        {(r["study"], r["subject"], r["group"], r["method"]) for r in scores}
-    ) != len(scores):
-        raise ValueError("Repeated record")
-    estimates = {}
-    for r in specs:
-        key = tuple(
-            r[field] for field in ["study", "group", "control", "candidate", "metric"]
+    locked = json.loads((ROOT / "data/checksums.json").read_text())
+    expected = {
+        name + ".csv"
+        for name in (
+            "scores",
+            "trials",
+            "digests",
+            "contrasts",
+            "additional",
+            "passes",
+            "clipping",
         )
+    }
+    check(set(locked) == expected, "checksum manifest")
+    tables = {name: read(name) for name in locked}
+    scores = tables["scores.csv"]
+    specs = tables["contrasts.csv"]
+    extra = tables["additional.csv"]
+    validate(scores, tables["trials.csv"], tables["digests.csv"])
+    for name, rows in tables.items():
+        check(
+            fingerprint(rows) == locked[name], name + " differs from the released data"
+        )
+    check(len(specs) == 35 and len(extra) == 5, "result coverage")
+    fields = ("study", "group", "control", "candidate", "metric")
+    estimates = {}
+    for key, r in list(index(specs, fields).items()) + list(
+        index(extra, fields + ("direction",)).items()
+    ):
         values = estimate(scores, r)
+        columns = ("estimate" if "direction" in r else "gain", "low", "high")
         np.testing.assert_allclose(
             values,
-            [float(r[f]) for f in ["gain", "low", "high"]],
+            [float(r[f]) for f in columns],
             atol=1e-9,
             rtol=1e-10,
             err_msg=str(key),
+            equal_nan=False,
         )
         estimates[key] = values
-        r.update(zip(["gain", "low", "high"], values))
+        r.update(zip(columns, values))
+    outputs = summarize(tables)
+    if args.sensitivity:
+        outputs["sensitivity.csv"] = sensitivity(scores)
+        for r in outputs["sensitivity.csv"]:
+            print(
+                f"{r['study']} {r['metric']} 1M draws: {r['gain']:+.2f} pp [{r['low']:+.2f}, {r['high']:+.2f}]"
+            )
+    outputs.update({"contrasts.csv": specs, "additional.csv": extra})
     four = [
         (label + " / " + rec, estimates[s, "challenge", "B", "R4", k], col)
         for s, label in [("6C", "VCTK II"), ("6D", "VoxPopuli")]
@@ -182,13 +251,17 @@ def main():
         args.out.mkdir(parents=True, exist_ok=False)
         for i, fig in enumerate(figures, 2):
             (args.out / f"figure-{i}.tex").write_text(fig + "\n", encoding="utf-8")
-        with (args.out / "contrasts.csv").open("w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=specs[0].keys())
-            writer.writeheader()
-            writer.writerows(specs)
+        for name, records in outputs.items():
+            with (args.out / name).open("w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(
+                    f, fieldnames=list(records[0]), lineterminator="\n"
+                )
+                writer.writeheader()
+                writer.writerows(records)
     print(
-        "Verified 2,630 score rows, 35 paired estimates with intervals, and both forest plots."
+        "Verified 2,630 scores, 35 paired estimates, five additional intervals and both forest plots."
     )
+    print("Checked 1,260 pass-sweep outputs and 360 matched baseline/R4 audio hashes.")
     for name, (point, lo, hi), _ in four:
         print(f"{name:<24} {point:+.2f} pp  [{lo:+.2f}, {hi:+.2f}]")
 

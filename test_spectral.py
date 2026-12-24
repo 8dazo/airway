@@ -2,7 +2,13 @@
 
 import unittest
 import numpy as np
-from spectral import absolute_codes, relative_codes, reconstruct
+from spectral import (
+    absolute_codes,
+    relative_codes,
+    reconstruct,
+    _quantize_relative,
+    band_error,
+)
 
 
 class TestCorrections(unittest.TestCase):
@@ -46,6 +52,56 @@ class TestCorrections(unittest.TestCase):
         ]:
             with self.assertRaises(ValueError):
                 reconstruct(self.carrier, q)
+
+    def test_integer_settings(self):
+        q = relative_codes(self.observed, self.carrier)
+        for value in (True, False, np.bool_(True), 1.0, 4.0, "4", -1, 5, 0, 13):
+            with self.assertRaises(ValueError):
+                reconstruct(self.carrier, q, passes=value)
+        for bands in (True, 16.0, 48.0, 32):
+            with self.assertRaises(ValueError):
+                absolute_codes(self.observed, bands)
+        with self.assertRaises(ValueError):
+            reconstruct(self.carrier, q, absolute=1)
+        with self.assertRaises(ValueError):
+            reconstruct(self.carrier, q, passes=2, absolute=True)
+        with self.assertRaises(ValueError):
+            relative_codes(self.observed * 1j, self.carrier)
+        self.assertTrue(
+            np.isfinite(reconstruct(self.carrier, q, passes=np.int64(4))).all()
+        )
+
+    def test_quantization(self):
+        db = np.array([-90, -24, -22.5, -21, -1.5, 0, 1.5, 19.5, 21, 90])
+        np.testing.assert_array_equal(
+            _quantize_relative(db), [0, 0, 0, 1, 8, 8, 8, 14, 15, 15]
+        )
+        q = relative_codes(self.observed, self.carrier)
+        np.testing.assert_array_equal(
+            q, relative_codes(self.observed * 1e6, self.carrier * 1e-6)
+        )
+
+    def test_absolute_16(self):
+        q = absolute_codes(self.observed, 16)
+        self.assertEqual(q.shape, (150, 16))
+        np.testing.assert_array_equal(q, absolute_codes(2 * self.observed, 16))
+        for n in (1, 4):
+            a = reconstruct(self.carrier, q, passes=n, absolute=True)
+            self.assertAlmostEqual(float(abs(a).max()), 1)
+            np.testing.assert_allclose(
+                a, reconstruct(self.carrier * 2, q, passes=n, absolute=True)
+            )
+
+    def test_waveform_residual_is_not_monotone_in_general(self):
+        def error(q, n):
+            return band_error(self.carrier, q, reconstruct(self.carrier, q, passes=n))
+
+        q = relative_codes(self.observed, self.carrier)
+        self.assertLess(error(q, 4), error(q, 1))
+        for n in (2, 3, 6, 8, 12):
+            self.assertTrue(np.isfinite(error(q, n)))
+        stress = 15 * (np.indices(q.shape).sum(axis=0) % 2)
+        self.assertGreater(error(stress, 4), error(stress, 1))
 
 
 if __name__ == "__main__":
